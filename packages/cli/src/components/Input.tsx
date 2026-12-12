@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef } from "react";
 import { useRenderer } from "@opentui/react";
 import { useCommandMenu } from "./command-menu/use-command-menu";
 import type { Commands } from "./command-menu/types";
+import { useToast } from "../providers/toast";
+import { useKeyboardLayer } from "../providers/keyboard-layer";
+import { useDialog } from "../providers/dialog";
+import { useTheme } from "../providers/theme";
 
 type Props = {
     onSubmit: (text:string) => void;
@@ -23,6 +27,12 @@ export function Input({onSubmit,disabled=false}:Props) {
     const textareaRef = useRef<TextareaRenderable>(null);
     const onSubmitRef = useRef<()=>void>(()=>{});
     const renderer = useRenderer();
+    const toast = useToast();
+
+    const dialog = useDialog();
+    const {colors} = useTheme();
+
+    const {isTopLayer,setResponder} = useKeyboardLayer();
 
     const {
         showCommandMenu,
@@ -34,68 +44,107 @@ export function Input({onSubmit,disabled=false}:Props) {
         setSelectedIndex
     } = useCommandMenu();
 
-    const handleCommandExecute = useCallback(
-        (index:number) => {
-            const command = resolveCommand(index);
-            handleCommand(command);
-        },[]
-    );
-
+    
     const handleTextareaContentChange = useCallback(()=>{
         const textarea = textareaRef.current;
         if(!textarea) return ;
-
+        
         handleContentChange(textarea.plainText);
-    },[])
+    },[handleContentChange])
 
     const handleSubmit = useCallback(()=>{
+        console.log("submitted")
         if(disabled) return;
-
         const textarea = textareaRef.current;
         if(!textarea) return ;
-
+        
         const text = textarea.plainText.trim();
+        console.log("after diable",text)
         if(text.length===0) return;
-
+        console.log('text is ',text)
         onSubmit(text);
         textarea.setText("");
     },[disabled,onSubmit])
-
+    
     const handleCommand = useCallback((command:Commands | undefined) => {
         const textarea = textareaRef.current;
+        console.log("jandle command")
         if(!textarea || !command) return;
-
+        
         textarea.setText("");
 
+        console.log("command action ************* ",command.action)
+        
         if(command.action) {
             command.action({
-                exit: () => renderer.destroy()
+                exit: () => renderer.destroy(),
+                toast,
+                dialog
             })
         } else {
             textarea.insertText(command.value+" ");
         }
     },[renderer])
-
-    useEffect(()=> {
-        const textarea = textareaRef.current;
-        if(!textarea) return ;
-        console.log("Hello");
-
-        textarea.onSubmit = () => {
-            onSubmitRef.current();
-        }
-    },[]);
-
-    onSubmitRef.current = ()=>{
-        if (disabled) return ;
-        if(showCommandMenu) {
-            const command = resolveCommand(selectedIndex);
+    
+    const handleCommandExecute = useCallback(
+        (index:number) => {
+            const command = resolveCommand(index);
             handleCommand(command);
-            return;
-        }
+        },[resolveCommand,handleCommand]
+    );
+    // useEffect(()=> {
+    //     const textarea = textareaRef.current;
+    //     if(!textarea) return ;
 
-        handleSubmit();
+    //     textarea.onSubmit = () => {
+    //         onSubmitRef.current();
+    //     }
+    // },[]);
+
+    // onSubmitRef.current = ()=>{
+    //     if (disabled) return ;
+    //     if(showCommandMenu) {
+    //         const command = resolveCommand(selectedIndex);
+    //         handleCommand(command);
+    //         return;
+    //     }
+
+    //     handleSubmit();
+    // }
+
+    const handleTextareaSubmit = () => {
+    if (disabled) return;
+
+    if (showCommandMenu) {
+        handleCommandExecute(selectedIndex);
+        return;
     }
+
+    handleSubmit();
+};
+
+useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    textarea.onSubmit = () => {
+        onSubmitRef.current();
+    };
+}, []);
+
+useEffect(() => {
+    setResponder("base",() => {
+        if(disabled) return false;
+
+        const textarea = textareaRef.current;
+        if(textarea && textarea.plainText.length >0) {
+            textarea.setText("");
+            return true;
+        }
+        return false;
+    })
+    return ()=>setResponder("base",null);
+},[disabled,setResponder])
 
   return (
     <box
@@ -109,7 +158,7 @@ export function Input({onSubmit,disabled=false}:Props) {
         paddingLeft={2}
         paddingRight={2}
         paddingTop={1}
-        backgroundColor="black"
+        backgroundColor={colors.surface}
       >
 
         <box 
@@ -117,7 +166,7 @@ export function Input({onSubmit,disabled=false}:Props) {
         justifyContent="center"
         paddingX={2}
         paddingY={1}
-        backgroundColor="black"
+        backgroundColor={colors.surface}
         width="100%"
         gap={1}>
             {
@@ -127,7 +176,7 @@ export function Input({onSubmit,disabled=false}:Props) {
                     bottom="100%"
                     left={0}
                     width="100%"
-                    backgroundColor="#1A1A24"
+                    backgroundColor={colors.surface}
                     zIndex={10}>
                         <CommandMenu
                         query={commandQuery}
@@ -146,14 +195,15 @@ export function Input({onSubmit,disabled=false}:Props) {
           onContentChange={handleTextareaContentChange}
           width="100%"
           height={6}
-          focused
+          focused = {
+            !disabled && 
+            (isTopLayer("base") || isTopLayer("command"))
+          }
           placeholder="what you want to build"
           focusedBackgroundColor="black"
           textColor="green"
           cursorColor="green"
-          onSubmit={()=>{
-            console.log("hello world")
-          }}
+          onSubmit={handleTextareaSubmit}
           keyBindings={TEXT_AREA_KEYBINDINGS}
         />
         </box>
